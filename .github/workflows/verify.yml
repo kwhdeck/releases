@@ -26,8 +26,30 @@ jobs:
           cd downloads
           gh release download "$TAG" -R "$GITHUB_REPOSITORY"
           test -s SHA256SUMS
-          awk '!/^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+-]*$/ {exit 1} {print $2}' SHA256SUMS | sort > ../expected
+          if grep -Ev '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+-]*$' SHA256SUMS; then exit 1; fi
+          awk '{print $2}' SHA256SUMS | sort > ../expected
           find . -type f ! -name SHA256SUMS -printf '%f\n' | sort > ../actual
           diff -u ../expected ../actual
           grep -Eq '\.(dmg|exe|msi|deb|AppImage|zip)$' ../actual
           sha256sum --strict -c SHA256SUMS
+  macos:
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Verify notarization and both CPU architectures
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dmg="kWhDeck-${TAG#v}.dmg"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$dmg" -p SHA256SUMS
+          awk -v name="$dmg" '$2==name' SHA256SUMS | shasum -a 256 -c -
+          xcrun stapler validate "$dmg"
+          spctl -a -t open --context context:primary-signature "$dmg"
+          mkdir mount
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/mount" "$dmg"
+          trap 'hdiutil detach "$PWD/mount"' EXIT
+          codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[subject.OU] = "J27HLSP67L" and identifier "com.kwhdeck.desktop"' mount/kWhDeck.app
+          lipo mount/kWhDeck.app/Contents/MacOS/kWhDeck -verify_arch arm64 x86_64
