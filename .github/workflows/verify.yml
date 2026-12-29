@@ -1,0 +1,33 @@
+name: Verify published downloads
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version, including v
+        required: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download and verify every package
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ $(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) == false ]]
+          mkdir downloads
+          cd downloads
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY"
+          test -s SHA256SUMS
+          awk '!/^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+-]*$/ {exit 1} {print $2}' SHA256SUMS | sort > ../expected
+          find . -type f ! -name SHA256SUMS -printf '%f\n' | sort > ../actual
+          diff -u ../expected ../actual
+          grep -Eq '\.(dmg|exe|msi|deb|AppImage|zip)$' ../actual
+          sha256sum --strict -c SHA256SUMS
