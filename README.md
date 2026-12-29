@@ -1,3 +1,4 @@
+<img src="icon.png" width="88" alt="kWhDeck">
 # kWhDeck
 Desktop diagnostics for electricity meter data. [Product and support](https://kwhdeck.com/).
 
